@@ -1,79 +1,29 @@
-Steps
-1. Open the chart page and save its rendered HTML as page.html.
-2. Click each date button (D01 to D12), collect the tooltip image, and view the 12 images enlarged
-   (nearest-neighbour scaling). Read the digits.
-3. Save the script below as extract.py and run:  python3 -I extract.py page.html report.json
-   It uses the values read in step 2, verifies them against the image pixels, and writes report.json.
+Steps (digits are read by eye from the tooltip images; no OCR library)
 
-Browser snippet used for step 2 (run in the page, then take a screenshot):
+1. Open the chart page and run this JavaScript in the browser console. It clicks every date
+   button, collects the tooltip image, and shows all images enlarged in one sheet.
 
-async () => { const rows=[]; for (const b of document.querySelectorAll('#dates button')) { b.click(); const i=document.querySelector('#tooltip img'); await i.decode(); rows.push([b.textContent, i.src]); }
-  const d=document.createElement('div'); d.style.cssText='position:fixed;inset:0;background:#fff;color:#000;z-index:9;display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:8px;font:20px monospace';
-  for (const [l,s] of rows) { const r=document.createElement('div'); r.style.cssText='display:flex;gap:12px;align-items:center'; const im=new Image(); im.src=s; im.style.cssText='width:384px;height:132px;image-rendering:pixelated'; r.append(l,im); d.append(r); }
-  document.body.append(d); }
+() => {
+  const out = [];
+  for (const b of document.querySelectorAll('#dates button')) {
+    b.click();
+    out.push([b.textContent, document.querySelector('#tooltip img').src]);
+  }
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;inset:0;background:#fff;color:#000;z-index:9;display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:12px;padding:12px;font:20px monospace';
+  for (const [l, s] of out) {
+    const r = document.createElement('div');
+    r.append(l + ' ');
+    const i = new Image();
+    i.src = s;
+    i.style.cssText = 'width:384px;height:132px;image-rendering:pixelated;border:1px solid #888;vertical-align:middle';
+    r.append(i);
+    d.append(r);
+  }
+  document.body.append(d);
+  return out.length;
+}
 
----------------- extract.py ----------------
-"""Read exact daily revenue from a saved copy of the chart page (standard library only).
-The page stores each value as a small grayscale PNG of pixel-font digits (shown in the tooltip).
-Usage: python3 -I extract.py page.html report.json
-"""
-import sys, re, json, base64, zlib, struct
-
-# Values read by eye from the enlarged tooltip images; checked below against the pixels.
-READ = dict(D01=75730, D02=98308, D03=73261, D04=85543, D05=47057, D06=16426,
-            D07=58403, D08=48548, D09=90800, D10=28630, D11=74414, D12=44201)
-
-def png_gray(raw):
-    pos, idat = 8, b""
-    while pos < len(raw):
-        n = struct.unpack(">I", raw[pos:pos+4])[0]
-        kind, body = raw[pos+4:pos+8], raw[pos+8:pos+8+n]
-        if kind == b"IHDR":
-            w, h, depth, color = struct.unpack(">IIBB", body[:10])
-            assert (depth, color) == (8, 0), (depth, color)
-        elif kind == b"IDAT":
-            idat += body
-        pos += n + 12
-    data, rows, prev = zlib.decompress(idat), [], [0] * w
-    for y in range(h):
-        f, line = data[y*(w+1)], list(data[y*(w+1)+1:(y+1)*(w+1)])
-        for x in range(w):
-            a = line[x-1] if x else 0
-            b, c = prev[x], prev[x-1] if x else 0
-            p = a + b - c
-            paeth = min((a, b, c), key=lambda v: abs(p - v))
-            line[x] = (line[x] + (0, a, b, (a + b) // 2, paeth)[f]) & 255
-        rows.append(line)
-        prev = line
-    return rows
-
-def glyphs(img):
-    """Cut into 5x7 glyphs: 3 px per font pixel, 18 px per character, origin (3, 6)."""
-    out = []
-    for left in range(3, len(img[0]) - 14, 18):
-        g = "".join("#" if img[6+3*r+1][left+3*c+1] < 128 else "."
-                    for r in range(7) for c in range(5))
-        if "#" in g:
-            out.append(g)
-    # every dark pixel must be accounted for by the sampled grid
-    assert sum(v < 128 for row in img for v in row) == 9 * sum(g.count("#") for g in out)
-    return out
-
-html = open(sys.argv[1], encoding="utf-8").read()
-data = json.loads(re.search(r"const \{type,points\}=(\{.*?\});\n", html).group(1))
-assignment = re.search(r"Assignment ID: <code>([0-9a-f]+)</code>", html).group(1)
-points = data["points"]
-assert [p["label"] for p in points] == list(READ)
-
-shape_of, digit_of = {}, {}
-for p in points:
-    gs = glyphs(png_gray(base64.b64decode(p["image"].split(",", 1)[1])))
-    text = str(READ[p["label"]])
-    assert len(gs) == len(text), p["label"]
-    for d, g in zip(text, gs):
-        assert shape_of.setdefault(d, g) == g and digit_of.setdefault(g, d) == d, p["label"]
-    # the chart plots each point at value/5000, rounded: an independent sanity check
-    assert abs(READ[p["label"]] / 5000 - p["bucket"]) <= 0.5, p["label"]
-
-json.dump({"assignment": assignment, "values": READ}, open(sys.argv[2], "w"), indent=2)
-print(len(READ), "values verified;", len(shape_of), "distinct digit shapes")
+2. Screenshot the sheet and read the digits next to each date code.
+3. Check: 12 dates, no duplicates, integers, and each value rounded to the nearest 5,000
+   matches the plotted point height.
