@@ -1,29 +1,5 @@
-Steps (digits are read by eye from the tooltip images; no OCR library)
-
-1. Open the chart page and run this JavaScript in the browser console. It clicks every date
-   button, collects the tooltip image, and shows all images enlarged in one sheet.
-
-() => {
-  const out = [];
-  for (const b of document.querySelectorAll('#dates button')) {
-    b.click();
-    out.push([b.textContent, document.querySelector('#tooltip img').src]);
-  }
-  const d = document.createElement('div');
-  d.style.cssText = 'position:fixed;inset:0;background:#fff;color:#000;z-index:9;display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:12px;padding:12px;font:20px monospace';
-  for (const [l, s] of out) {
-    const r = document.createElement('div');
-    r.append(l + ' ');
-    const i = new Image();
-    i.src = s;
-    i.style.cssText = 'width:384px;height:132px;image-rendering:pixelated;border:1px solid #888;vertical-align:middle';
-    r.append(i);
-    d.append(r);
-  }
-  document.body.append(d);
-  return out.length;
-}
-
-2. Screenshot the sheet and read the digits next to each date code.
-3. Check: 12 dates, no duplicates, integers, and each value rounded to the nearest 5,000
-   matches the plotted point height.
+1. Page HTML embeds a `points` array: each point has label, bucket and a base64 PNG showing the exact value in digits.
+2. Decode each PNG (python: re.findall on '"label":"(D\d+)".."image":"data:image/png;base64,..." then base64.b64decode).
+3. Read the digits of each image by eye (12 images, D01-D12; both weeks are in the data).
+4. Cross-check against bar heights (bucket*5k approx).
+Values: D01 74162, D02 88054, D03 68753, D04 58750, D05 12503, D06 14575, D07 32312, D08 83546, D09 29198, D10 62718, D11 86817, D12 31216
